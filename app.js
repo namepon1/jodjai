@@ -1,5 +1,5 @@
-import { pressKey, toSatang, formatBaht, monthSummary, dayTotal, findDuplicate, mergeBackup, shiftMonth, isoDate } from './lib/ledger.js';
-import { parseSlip, recall, remember, seedMemory, readMemory, withoutCopiedNote, hasMixedName, withThaiNames } from './lib/slip.js';
+import { pressKey, toSatang, formatBaht, monthSummary, dayTotal, findDuplicate, mergeBackup, mergeCategories, dropCategory, shiftMonth, isoDate } from './lib/ledger.js';
+import { parseSlip, recall, remember, seedMemory, readMemory, withoutCopiedNote, hasMixedName, withThaiNames, slipKeys, isUnsure, autoDecision, senderIs, rememberPayer } from './lib/slip.js';
 import * as gallery from './gallery.js';
 
 const { native } = gallery; // set only inside the Android app
@@ -8,7 +8,7 @@ const CATS = [
   ['food', '🍜', 'อาหาร'], ['travel', '🚗', 'เดินทาง'], ['home', '🛒', 'ของใช้'], ['bills', '🧾', 'บิล'],
   ['fun', '🎮', 'บันเทิง'], ['health', '💊', 'สุขภาพ'], ['shopping', '🛍️', 'ช้อปปิ้ง'], ['other', '📌', 'อื่นๆ'],
 ];
-const cat = (id) => CATS.find((c) => c[0] === id) ?? CATS.at(-1);
+const ICONS = [...'🐱🐶👶🎁💝🎓📚💻📱☕🍰🍺🏠🔧👕💇💄🏋✈⛽🏍🌱🙏💰'];
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...children) {
@@ -20,6 +20,16 @@ function el(tag, props = {}, ...children) {
 // ---------- storage ----------
 const load = (key, empty) => JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty;
 let expenses = load('expenses', []).map(withoutCopiedNote);
+let ownCats = load('categories', []); // made by the user
+const allCats = () => [...CATS, ...ownCats.map((c) => [c.id, c.icon, c.name])];
+const cat = (id) => allCats().find((c) => c[0] === id) ?? CATS.at(-1);
+// Slips the user skipped or deleted; the gallery must not bring them back.
+let dismissed = load('dismissed', []);
+function dismiss(keyLists) {
+  if (!keyLists.length) return;
+  dismissed = [...dismissed, ...keyLists.map((keys) => ({ slipKeys: keys }))].slice(-500);
+  localStorage.setItem('dismissed', JSON.stringify(dismissed));
+}
 let memory = seedMemory(expenses, load('learned', {})); // recipient on a slip -> { category, note }
 
 function commit(next) {
@@ -29,8 +39,11 @@ function commit(next) {
     toast('บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
     return false;
   }
+  const kept = new Set(next.map((e) => e.id));
+  const gone = expenses.filter((e) => e.slipKeys && !kept.has(e.id));
   expenses = next;
   render();
+  dismiss(gone.map((e) => e.slipKeys));
   return true;
 }
 
@@ -84,18 +97,89 @@ function saveTyped(category) {
 
 $('keys').append(...[...'123456789.0<'].map((k) =>
   el('button', { textContent: k === '<' ? '⌫' : k, ariaLabel: k === '<' ? 'ลบตัวเลข' : k, onclick: () => press(k) })));
-$('cats').append(...CATS.map(([id, icon, name]) =>
-  el('button', { onclick: () => saveTyped(id) }, el('i', { textContent: icon }), name)));
-$('ed-cat').append(...CATS.map(([id, icon, name]) => el('option', { value: id, textContent: `${icon} ${name}` })));
+function showCats() {
+  const list = allCats();
+  $('cats').classList.toggle('many', list.length > 8);
+  $('cats').replaceChildren(...list.map(([id, icon, name]) =>
+    el('button', { onclick: () => saveTyped(id) }, el('i', { textContent: icon }), name)));
+  $('ed-cat').replaceChildren(...list.map(([id, icon, name]) => el('option', { value: id, textContent: `${icon} ${name}` })),
+    el('option', { value: 'new', textContent: '＋ สร้างหมวดใหม่…' }));
+}
+showCats();
 
 addEventListener('keydown', (ev) => {
-  if ($('editor').open || $('view-add').hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if ($('editor').open || $('cat-editor').open || $('view-add').hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (/^[\d.]$/.test(ev.key)) press(ev.key);
   if (ev.key === 'Backspace') press('<');
 });
 
+// ---------- the user's own categories ----------
+function setCats(next) {
+  ownCats = next;
+  localStorage.setItem('categories', JSON.stringify(ownCats));
+  showCats();
+  render();
+}
+
+function removeCat(c) {
+  const before = { expenses, memory, ownCats };
+  const moved = dropCategory(c.id, expenses, memory);
+  if (!commit(moved.expenses)) return;
+  setMemory(moved.memory);
+  setCats(ownCats.filter((x) => x.id !== c.id));
+  const n = before.expenses.filter((e) => e.category === c.id).length;
+  toast(`ลบหมวด ${c.name} แล้ว${n ? ` ย้าย ${n} รายการไป อื่นๆ` : ''}`, ['เลิกทำ', () => {
+    const ids = new Set(before.expenses.filter((e) => e.category === c.id).map((e) => e.id));
+    if (!commit(expenses.map((e) => (ids.has(e.id) ? { ...e, category: c.id } : e)))) return;
+    setMemory({ ...memory, ...Object.fromEntries(Object.entries(before.memory).filter(([, v]) => (v.category ?? v) === c.id)) });
+    setCats([...ownCats, c]);
+  }]);
+}
+
+// Resolves to the id of the saved category, or null. With `manage`, existing ones can be changed too.
+function openCatEditor(manage) {
+  let chosen = null; // the category being changed; null when making a new one
+  let icon = ICONS[0];
+  const showIcons = () => {
+    const list = ICONS.includes(icon) ? ICONS : [icon, ...ICONS];
+    $('ce-icons').replaceChildren(...list.map((i) =>
+      el('button', { type: 'button', textContent: i, ariaPressed: String(i === icon), onclick: () => { icon = i; showIcons(); } })));
+  };
+  const choose = (c) => {
+    chosen = c;
+    icon = c?.icon ?? ICONS[0];
+    $('ce-title').textContent = c ? 'แก้หมวด' : 'สร้างหมวดใหม่';
+    $('ce-name').value = c?.name ?? '';
+    $('ce-error').textContent = '';
+    $('ce-delete').hidden = !c;
+    $('ce-mine').replaceChildren(...(manage && ownCats.length ? [null, ...ownCats] : []).map((x) =>
+      el('button', { type: 'button', textContent: x ? `${x.icon} ${x.name}` : '＋ ใหม่', ariaPressed: String(x === c), onclick: () => choose(x) })));
+    showIcons();
+  };
+  choose(null);
+  return new Promise((resolve) => {
+    let result = null;
+    $('ce-cancel').onclick = () => $('cat-editor').close();
+    $('ce-delete').onclick = () => { $('cat-editor').close(); removeCat(chosen); };
+    $('cat-editor').querySelector('form').onsubmit = (ev) => {
+      ev.preventDefault();
+      const name = $('ce-name').value.trim();
+      if (!name) { $('ce-error').textContent = 'ใส่ชื่อหมวด'; return; }
+      if (allCats().some((c) => c[2] === name && c[0] !== chosen?.id)) { $('ce-error').textContent = 'มีหมวดชื่อนี้แล้ว'; return; }
+      const c = { id: chosen?.id ?? `c-${crypto.randomUUID()}`, icon, name };
+      setCats(chosen ? ownCats.map((x) => (x.id === c.id ? c : x)) : [...ownCats, c]);
+      result = c.id;
+      $('cat-editor').close();
+    };
+    $('cat-editor').onclose = () => resolve(result);
+    $('toast').hidden = true;
+    $('cat-editor').showModal();
+  });
+}
+$('cats-btn').onclick = () => openCatEditor(true);
+
 // ---------- editor ----------
-// Resolves to the saved fields, 'delete', or null when cancelled.
+// Resolves to the saved fields, 'delete', null when cancelled, or undefined when left with the Back button.
 // Requests wait their turn, so a slip needing a check never replaces an open edit.
 let editorTurn = Promise.resolve();
 function openEditor(options) {
@@ -110,7 +194,16 @@ function showEditor({ title, why = '', image, values, canDelete, cancel = 'ย�
   $('ed-why').textContent = why;
   $('ed-error').textContent = '';
   $('ed-amount').value = values.amount ? (values.amount / 100).toFixed(2) : '';
-  $('ed-cat').value = cat(values.category)[0];
+  let category = cat(values.category)[0];
+  $('ed-cat').value = category;
+  $('ed-cat').onchange = async () => {
+    if ($('ed-cat').value === 'new') {
+      $('ed-cat').value = category;
+      category = (await openCatEditor(false)) ?? category;
+      $('ed-cat').value = category;
+    }
+    category = $('ed-cat').value;
+  };
   $('ed-date').value = values.date;
   $('ed-date').max = isoDate();
   $('ed-note').value = values.note ?? '';
@@ -121,7 +214,7 @@ function showEditor({ title, why = '', image, values, canDelete, cancel = 'ย�
   $('toast').hidden = true;
 
   return new Promise((resolve) => {
-    let result = null;
+    let result;
     const close = (value) => { result = value; $('editor').close(); };
     $('ed-cancel').onclick = () => close(null);
     $('ed-delete').onclick = () => close('delete');
@@ -142,7 +235,7 @@ async function edit(e) {
   const r = await openEditor({ title: 'แก้ไขรายการ', values: e, canDelete: true });
   if (r === 'delete') {
     if (remove(e.id)) toast('ลบรายการแล้ว', ['เลิกทำ', () => commit([...expenses, e])]);
-  } else if (r && commit(expenses.map((x) => (x.id === e.id ? { ...x, ...r } : x)))) {
+  } else if (r && commit(expenses.map((x) => (x.id === e.id ? { ...x, ...r, unsure: undefined } : x)))) {
     if (r.category !== e.category || r.note !== e.note) learn(e.recipient, r);
   }
 }
@@ -153,7 +246,7 @@ let reading = false;
 
 async function readSlips(files) {
   queue.push(...files);
-  if (reading || scanning || !queue.length) return;
+  if (reading || scanning || checking || !queue.length) return;
   reading = true;
   $('slip-btn').disabled = true;
   const label = $('slip-btn').querySelector('span');
@@ -171,7 +264,7 @@ async function readSlips(files) {
   reading = false;
 
   const dup = duplicates ? `ข้ามสลิปที่เคยบันทึกแล้ว ${duplicates} รูป` : '';
-  if (saved.length === 1 && !dup) savedToast(saved[0], 'อ่านสลิปแล้ว');
+  if (saved.length === 1 && !dup) savedToast(saved[0], saved[0].unsure ? 'อ่านไม่ชัด แต่บันทึกให้แล้ว' : 'อ่านสลิปแล้ว');
   else if (saved.length) {
     const ids = saved.map((e) => e.id);
     const total = formatBaht(saved.reduce((t, e) => t + e.amount, 0));
@@ -190,19 +283,20 @@ async function readImage(file) {
   if (text === null) return null;
   let slip = parseSlip(text);
   if (hasMixedName(slip)) slip = withThaiNames(slip, parseSlip(await ocr.readText(file, 'tha')));
-  if (slip.ref) keys.push(`ref:${slip.ref}`);
-  return { keys, slip };
+  return { keys: [...keys, ...slipKeys(slip)], slip };
 }
 
-function slipFields({ slip, keys }) {
+// `taken` is when the picture was saved, in ms: the best guess when the date is unreadable.
+function slipFields({ slip, keys }, taken = Date.now()) {
   return {
-    amount: slip.amount, date: slip.date ?? isoDate(), ...recall(slip, memory),
-    slipKeys: keys, ...(slip.recipient && { recipient: slip.recipient }),
+    amount: slip.amount, date: slip.date ?? isoDate(new Date(Math.min(taken, Date.now()))), ...recall(slip, memory),
+    slipKeys: keys, ...(isUnsure(slip) && { unsure: true }), ...(slip.recipient && { recipient: slip.recipient }),
   };
 }
 
-// A slip the user handed over: save it, or open it for checking when unclear.
-async function readSlip(file, alwaysCheck = false) {
+// A slip the user handed over: save it, or ask when the amount cannot be read.
+// `review` is set for a slip the gallery scan could not decide on.
+async function readSlip(file, review) {
   let result = null;
   let why = 'อ่านยอดจากรูปนี้ได้ไม่ชัด ช่วยตรวจก่อนบันทึก';
   try {
@@ -215,14 +309,29 @@ async function readSlip(file, alwaysCheck = false) {
     result = { keys: [], slip: parseSlip('') };
   }
   if (findDuplicate(expenses, result.keys)) return 'duplicate';
-  const values = slipFields(result);
-  const clear = result.slip.confident && result.slip.date;
-  if (clear && !alwaysCheck) return add(values);
+  const { slip } = result;
+  const values = slipFields(result, review?.added ? review.added * 1000 : file.lastModified);
+  if (slip.amount && !review) return add(values);
 
-  if (clear) why = 'ตรวจว่าเป็นรายจ่ายของคุณ แล้วกดบันทึก';
-  else if (result.slip.confident) why = 'อ่านวันที่ในสลิปไม่ออก ช่วยตรวจก่อนบันทึก';
-  const checked = await openEditor({ title: 'ตรวจสลิป', why, image: file, values, cancel: 'ข้ามใบนี้' });
-  if (!checked) return null;
+  const { me, payers } = gallery.getState();
+  if (review) {
+    // A name learned since the scan, or a newer version of the app, may have settled it.
+    const decision = autoDecision(slip, me, payers);
+    if (decision === 'save') return add(values);
+    if (decision === 'skip') return null;
+  }
+  const stranger = Boolean(review && senderIs(slip, me, payers) === 'stranger');
+  if (stranger) why = `ผู้จ่ายในสลิปคือ "${slip.sender}" ถ้าเป็นคุณ กดบันทึก ครั้งหน้าแอพจะไม่ถามชื่อนี้อีก`;
+  else if (slip.amount) why = 'ตรวจว่าเป็นรายจ่ายของคุณ แล้วกดบันทึก';
+  const checked = await openEditor({ title: 'ตรวจสลิป', why, image: file, values, cancel: stranger ? 'ไม่ใช่ของฉัน' : 'ข้ามใบนี้' });
+  if (checked === undefined && review) return 'later';
+  if (stranger) gallery.update({ payers: rememberPayer(gallery.getState().payers, slip.sender, Boolean(checked)) });
+  if (!checked) {
+    dismiss([result.keys]);
+    return null;
+  }
+  delete values.unsure;
+  if (findDuplicate(expenses, result.keys)) return 'duplicate'; // saved elsewhere while this was open
   if (checked.category !== values.category || checked.note !== values.note) learn(values.recipient, checked);
   return add({ ...values, ...checked });
 }
@@ -249,19 +358,27 @@ async function takeSharedSlips() {
   readSlips(files);
 }
 
+let taking = false;
 async function takeNativeShares() {
-  const count = native.sharedCount();
+  if (taking) return;
+  taking = true;
   const files = [];
-  for (let i = 0; i < count; i++) {
-    const res = await fetch(`shared/${i}`);
-    if (res.ok) files.push(await res.blob());
+  try {
+    const count = native.sharedCount();
+    for (let i = 0; i < count; i++) {
+      const res = await fetch(`shared/${i}`);
+      if (res.ok) files.push(await res.blob());
+    }
+    if (count) native.clearShared(count);
+  } finally {
+    taking = false;
   }
-  if (count) native.clearShared(count);
   readSlips(files);
 }
 
 // ---------- gallery (Android app only) ----------
 let scanning = false;
+let checking = false;
 
 function showGallery(message, button, run) {
   $('auto').hidden = false;
@@ -272,6 +389,7 @@ function showGallery(message, button, run) {
 }
 
 function showGalleryStatus() {
+  if (checking) return;
   const { on, review } = gallery.getState();
   const access = native.access();
   if (!on || access === 'none') {
@@ -282,7 +400,7 @@ function showGalleryStatus() {
 }
 
 async function scanGallery() {
-  if (scanning || reading) return;
+  if (scanning || reading || checking) return;
   if (!gallery.getState().on || native.access() === 'none') return showGalleryStatus();
   scanning = true;
   let failed = false;
@@ -290,8 +408,8 @@ async function scanGallery() {
   try {
     await gallery.scan({
       read: readImage,
-      isDuplicate: (keys) => findDuplicate(expenses, keys),
-      record: (result) => add(slipFields(result)),
+      isDuplicate: (keys) => findDuplicate([...expenses, ...dismissed, ...gallery.getState().review], keys),
+      record: (result, image) => add(slipFields(result, image.added * 1000)),
       onProgress: (n, total) => showGallery(`กำลังดูรูปใหม่ ${n}/${total}`, 'หยุด', () => { gallery.update({ on: false }); showGallery('กำลังหยุด รอรูปนี้อ่านเสร็จ…'); }),
     });
   } catch (err) {
@@ -312,20 +430,30 @@ async function scanGallery() {
 }
 
 async function checkReviews() {
-  for (const id of gallery.getState().review) {
-    const file = await gallery.fetchImage(id);
-    if (file) await readSlip(file, true);
-    gallery.update({ review: gallery.getState().review.filter((x) => x !== id) });
+  if (checking || scanning || reading) return;
+  checking = true; // one at a time, or the same slip would be asked about twice
+  try {
+    const list = gallery.getState().review;
+    for (const [i, item] of list.entries()) {
+      showGallery(`กำลังเปิดสลิป ${i + 1}/${list.length}…`);
+      const file = await gallery.fetchImage(item.id);
+      if (file && await readSlip(file, item) === 'later') break;
+      gallery.update({ review: gallery.getState().review.filter((x) => x.id !== item.id) });
+    }
+  } finally {
+    checking = false;
+    showGalleryStatus();
   }
-  showGalleryStatus();
+  readSlips([]); // anything shared in the meantime
 }
 
 if (native) {
   $('me-label').hidden = false;
   $('me').value = gallery.getState().me;
-  $('me').onchange = () => gallery.update({ me: $('me').value.trim() });
+  $('me').onchange = () => gallery.update({ me: $('me').value.trim(), payers: {} });
   window.onNativeResume = async () => { render(); await takeNativeShares(); scanGallery(); };
   window.onNativeBack = () => {
+    if ($('cat-editor').open) { $('cat-editor').close(); return true; }
     if ($('editor').open) { $('editor').close(); return true; }
     if (!$('view-summary').hidden) { tabs[0].click(); return true; }
     return false;
@@ -346,13 +474,29 @@ function categoryBar({ id, total }, s) {
     el('span', { className: 'track' }, fill));
 }
 
-function dayGroup(d, today) {
+// Version 1.1 could save one picture twice. Returns the ids of the later copies.
+function copies() {
+  const first = new Map();
+  const ids = new Set();
+  for (const e of expenses) {
+    for (const k of e.slipKeys ?? []) {
+      if (!k.startsWith('img:')) continue;
+      if (first.has(k)) ids.add(e.id);
+      else first.set(k, e.id);
+    }
+  }
+  return ids;
+}
+
+function dayGroup(d, today, copied) {
   const name = d.date === today ? 'วันนี้' : thaiDate(d.date, { weekday: 'short', day: 'numeric', month: 'short' });
   return el('div', { className: 'day' },
     el('h2', {}, el('span', { textContent: name }), el('span', { textContent: formatBaht(d.total) })),
     ...d.items.map((e) => el('button', { className: 'item', onclick: () => edit(e) },
       el('span', { textContent: cat(e.category)[1] }),
-      el('span', { className: 'what' }, cat(e.category)[2], ...(e.note || e.recipient ? [el('small', { textContent: [e.note, e.recipient].filter(Boolean).join(' · ') })] : [])),
+      el('span', { className: 'what' }, cat(e.category)[2], ...(e.note || e.recipient ? [el('small', { textContent: [e.note, e.recipient].filter(Boolean).join(' · ') })] : []),
+        ...(copied.has(e.id) ? [el('small', { className: 'look', textContent: 'สลิปนี้ถูกบันทึกซ้ำ แตะเพื่อลบ' })] : []),
+        ...(e.unsure ? [el('small', { className: 'look', textContent: 'สลิปอ่านไม่ชัด แตะเพื่อดู' })] : [])),
       el('b', { textContent: formatBaht(e.amount) }))));
 }
 
@@ -360,12 +504,13 @@ function render() {
   const today = isoDate();
   $('today-total').textContent = formatBaht(dayTotal(expenses, today));
   const s = monthSummary(expenses, month);
+  const copied = copies();
   $('month-name').textContent = thaiDate(`${month}-01`, { month: 'long', year: 'numeric' });
   $('next').disabled = month >= today.slice(0, 7);
   $('month-total').textContent = formatBaht(s.total);
   $('bars').replaceChildren(...s.categories.map((c) => categoryBar(c, s)));
   $('days').replaceChildren(...(s.days.length
-    ? s.days.map((d) => dayGroup(d, today))
+    ? s.days.map((d) => dayGroup(d, today, copied))
     : [el('p', { className: 'empty-note', textContent: 'เดือนนี้ยังไม่มีรายการ' })]));
 }
 
@@ -386,7 +531,7 @@ for (const tab of tabs) {
 
 // ---------- backup ----------
 $('export').onclick = () => {
-  const data = JSON.stringify({ app: 'expense-app', version: 1, expenses, learned: memory }, null, 1);
+  const data = JSON.stringify({ app: 'expense-app', version: 1, expenses, learned: memory, categories: ownCats }, null, 1);
   if (native) return native.saveText(`expenses-${isoDate()}.json`, data);
   const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   el('a', { href: url, download: `expenses-${isoDate()}.json` }).click();
@@ -401,6 +546,7 @@ $('import-input').onchange = async (ev) => {
     const backup = JSON.parse(await file.text());
     const { expenses: merged, added } = mergeBackup(expenses, backup);
     if (!commit(merged)) return;
+    setCats(mergeCategories(ownCats, backup.categories));
     commit(expenses.map(withoutCopiedNote));
     setMemory(seedMemory(expenses, { ...readMemory(backup.learned), ...memory }));
     toast(added ? `กู้คืน ${added} รายการ` : 'รายการในไฟล์นี้มีอยู่ครบแล้ว');

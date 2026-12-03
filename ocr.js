@@ -41,10 +41,29 @@ export async function readText(file, languages = 'tha+eng') {
   return (await w.recognize(canvas)).data.text;
 }
 
+async function hash(data) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return [...bytes.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Android may change the hidden details in a file it hands over, so the visible picture counts too.
+async function pixelHash(file) {
+  const bmp = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = 300;
+  canvas.height = Math.max(1, Math.min(1500, Math.round((bmp.height / bmp.width) * 300)));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  return hash(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+}
+
 // Identifies a slip so that the same one is not saved twice.
 export async function imageKeys(file) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-  const keys = [`img:${[...hash.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`];
+  const keys = [`img:${await hash(await file.arrayBuffer())}`];
+  try {
+    keys.push(`px:${await pixelHash(file)}`);
+  } catch { /* not a picture this device can open */ }
   try {
     // Some phones never answer, so do not wait for long.
     const codes = await Promise.race([

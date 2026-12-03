@@ -1,5 +1,5 @@
 // Change VERSION whenever any app file changes, so phones pick up the update.
-const VERSION = 'app-v3';
+const VERSION = 'app-v4';
 const KEEP = [VERSION, 'ocr-v1', 'shared-slips'];
 const SHELL = ['./', 'style.css', 'app.js', 'ocr.js', 'gallery.js', 'lib/ledger.js', 'lib/slip.js', 'manifest.webmanifest', 'icons/192.png', 'icons/512.png'];
 

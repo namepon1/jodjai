@@ -19,7 +19,7 @@
     <input id="slip-input" type="file" accept="image/*" multiple hidden>
     <div id="auto" class="auto" hidden><span></span><button id="auto-btn"></button></div>
     <output id="amount" class="amount" aria-label="จำนวนเงิน"></output>
-    <p id="hint" class="hint"></p>
+    <div class="hint"><span id="hint"></span><button id="cats-btn">＋ สร้างหมวด</button></div>
     <div id="cats" class="cats"></div>
     <div id="keys" class="keys"></div>
   </section>
@@ -65,6 +65,20 @@
       <button type="button" id="ed-delete" class="danger">ลบ</button>
       <button type="button" id="ed-cancel">ยกเลิก</button>
       <button type="submit" id="ed-save" class="primary">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="cat-editor" aria-labelledby="ce-title">
+  <form method="dialog">
+    <h2 id="ce-title"></h2>
+    <div id="ce-mine" class="chips"></div>
+    <label>ชื่อหมวด<input id="ce-name" maxlength="16" autocomplete="off" placeholder="เช่น แมว, ของขวัญ"></label>
+    <fieldset><legend>ไอคอน</legend><div id="ce-icons" class="icons"></div></fieldset>
+    <p id="ce-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="ce-delete" class="danger">ลบ</button>
+      <button type="button" id="ce-cancel">ปิด</button>
+      <button type="submit" class="primary">บันทึกหมวด</button>
     </div>
   </form>
 </dialog>
