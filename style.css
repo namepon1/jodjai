@@ -1,0 +1,111 @@
+:root {
+  color-scheme: light dark;
+  --bg: #eef3f0; --card: #fff; --ink: #14241d; --soft: #53665d; --line: #d3ded8;
+  --brand: #0c5c43; --on-brand: #fff; --warn: #a8321f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1613; --card: #18231e; --ink: #e8f0ec; --soft: #9db0a6; --line: #2b3a33;
+    --brand: #5cc79f; --on-brand: #06251a; --warn: #ff9b88;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+html { background: var(--bg); }
+body {
+  color: var(--ink); font: 16px/1.5 "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
+  display: flex; flex-direction: column; max-width: 480px; margin: 0 auto;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+main { flex: 1; overflow-y: auto; min-height: 0; }
+section { padding: max(16px, env(safe-area-inset-top)) 16px 16px; }
+
+/* Add */
+#view-add { min-height: 100%; display: flex; flex-direction: column; gap: 10px; }
+.today { display: flex; justify-content: space-between; align-items: baseline; color: var(--soft); }
+.today strong { color: var(--ink); font-size: 22px; font-variant-numeric: tabular-nums; }
+.slip-btn { background: var(--brand); color: var(--on-brand); border-radius: 14px; padding: 12px 16px; text-align: left; display: grid; }
+.slip-btn b { font-size: 18px; }
+.slip-btn span { font-size: 14px; }
+.slip-btn:disabled { opacity: .75; }
+.amount { display: block; text-align: center; font-size: 56px; line-height: 1.1; font-weight: 600; margin-top: auto; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.amount.empty { color: var(--soft); }
+.hint { text-align: center; color: var(--soft); font-size: 14px; }
+.cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cats button { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 2px; font-size: 14px; min-height: 64px; }
+.cats i { display: block; font-style: normal; font-size: 22px; line-height: 1.3; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.keys button { font-size: 26px; min-height: 54px; border-radius: 12px; }
+.keys button:active, .cats button:active { background: var(--line); }
+
+/* Summary */
+.month { display: flex; align-items: center; justify-content: space-between; }
+.month h1 { font-size: 18px; font-weight: 600; }
+.month button { font-size: 28px; width: 48px; height: 48px; }
+.month button:disabled { opacity: .3; }
+.month-total { text-align: center; font-size: 44px; font-weight: 600; line-height: 1.2; margin-bottom: 20px; font-variant-numeric: tabular-nums; }
+.bar { margin-bottom: 12px; }
+.bar div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.bar .track, .bar .fill { display: block; height: 8px; border-radius: 4px; }
+.bar .track { background: var(--line); }
+.bar .fill { background: var(--brand); min-width: 4px; }
+.day { margin-top: 24px; }
+.day h2 { display: flex; justify-content: space-between; font-size: 14px; font-weight: 500; color: var(--soft); margin-bottom: 6px; }
+.item { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; background: var(--card); padding: 10px 14px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.item:first-of-type { border-radius: 12px 12px 0 0; }
+.item:last-of-type { border-radius: 0 0 12px 12px; border-bottom: 0; }
+.item:only-of-type { border-radius: 12px; }
+.item .what { flex: 1; min-width: 0; }
+.item small { display: block; color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.empty-note { text-align: center; color: var(--soft); padding: 32px 0; }
+.backup { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; color: var(--soft); }
+.backup button { color: var(--brand); font-weight: 600; min-height: 48px; margin-right: 20px; padding: 0; }
+
+nav { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+nav button { min-height: 54px; color: var(--soft); }
+nav button[aria-current] { color: var(--brand); font-weight: 700; box-shadow: inset 0 3px var(--brand); }
+
+.toast {
+  position: fixed; left: 50%; translate: -50%; top: calc(64px + env(safe-area-inset-top)); /* clear of the keypad */
+  width: min(448px, calc(100% - 32px)); background: var(--ink); color: var(--bg); border-radius: 12px;
+  padding: 8px 8px 8px 16px; display: flex; align-items: center; gap: 4px; z-index: 5;
+}
+.toast span { flex: 1; padding: 6px 0; }
+.toast button { font-weight: 700; min-height: 44px; padding: 0 10px; white-space: nowrap; }
+
+/* Editor sheet */
+dialog {
+  margin: auto auto 0; width: 100%; max-width: 480px; max-height: 92dvh; border: 0; border-radius: 20px 20px 0 0;
+  padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--card); color: var(--ink);
+}
+dialog::backdrop { background: #0008; }
+dialog form { display: grid; gap: 12px; }
+dialog h2 { font-size: 20px; }
+dialog img { max-height: 30dvh; max-width: 100%; margin: 0 auto; border-radius: 8px; }
+dialog label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); }
+dialog input, dialog select { font-size: 18px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; width: 100%; }
+.why:empty, .error:empty { display: none; }
+.why { color: var(--soft); }
+.error { color: var(--warn); }
+.actions { display: flex; gap: 8px; }
+.actions button { min-height: 48px; padding: 0 16px; border-radius: 10px; }
+.actions .danger { color: var(--warn); }
+.actions .primary { background: var(--brand); color: var(--on-brand); font-weight: 700; flex: 1; }
+
+/* Short phones: keep the whole keypad on screen. */
+@media (max-height: 720px) {
+  section { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 8px; }
+  #view-add { gap: 6px; }
+  .slip-btn { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; }
+  .amount { font-size: 40px; padding-top: 0; }
+  .cats { gap: 6px; }
+  .cats button { min-height: 54px; padding: 4px 2px; }
+  .cats i { font-size: 18px; }
+  .keys { gap: 0 4px; }
+  .keys button { min-height: 48px; }
+}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nothing may be sent to, or loaded from, any other site. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:">
+<meta name="theme-color" content="#0c5c43">
+<title>จดจ่าย</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section id="view-add">
+    <header class="today"><span>วันนี้ใช้ไป</span><strong id="today-total"></strong></header>
+    <button id="slip-btn" class="slip-btn"><b>อ่านสลิป</b><span>เลือกรูป แล้วแอพบันทึกให้เอง</span></button>
+    <input id="slip-input" type="file" accept="image/*" multiple hidden>
+    <output id="amount" class="amount" aria-label="จำนวนเงิน"></output>
+    <p id="hint" class="hint"></p>
+    <div id="cats" class="cats"></div>
+    <div id="keys" class="keys"></div>
+  </section>
+
+  <section id="view-summary" hidden>
+    <header class="month">
+      <button id="prev" aria-label="เดือนก่อน">‹</button>
+      <h1 id="month-name"></h1>
+      <button id="next" aria-label="เดือนถัดไป">›</button>
+    </header>
+    <p id="month-total" class="month-total"></p>
+    <div id="bars"></div>
+    <div id="days"></div>
+    <footer class="backup">
+      <p>รายการเก็บอยู่ในเครื่องนี้เท่านั้น ควรสำรองไฟล์ไว้เป็นระยะ</p>
+      <button id="export">สำรองข้อมูล</button>
+      <button id="import">กู้คืนจากไฟล์</button>
+      <input id="import-input" type="file" accept=".json,application/json" hidden>
+    </footer>
+  </section>
+</main>
+
+<nav>
+  <button data-view="add" aria-current="page">จด</button>
+  <button data-view="summary">สรุป</button>
+</nav>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="editor" aria-labelledby="ed-title">
+  <form method="dialog">
+    <h2 id="ed-title"></h2>
+    <p id="ed-why" class="why"></p>
+    <img id="ed-img" alt="สลิปที่เลือก" hidden>
+    <label>จำนวนเงิน (บาท)<input id="ed-amount" inputmode="decimal" autocomplete="off"></label>
+    <label>หมวด<select id="ed-cat"></select></label>
+    <label>วันที่<input id="ed-date" type="date"></label>
+    <label>โน้ต<input id="ed-note" maxlength="120" autocomplete="off"></label>
+    <p id="ed-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="ed-delete" class="danger">ลบ</button>
+      <button type="button" id="ed-cancel">ยกเลิก</button>
+      <button type="submit" id="ed-save" class="primary">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
