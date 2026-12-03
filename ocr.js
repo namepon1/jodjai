@@ -46,7 +46,11 @@ export async function imageKeys(file) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
   const keys = [`img:${[...hash.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`];
   try {
-    const codes = await new BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(file));
+    // Some phones never answer, so do not wait for long.
+    const codes = await Promise.race([
+      new BarcodeDetector({ formats: ['qr_code'] }).detect(await createImageBitmap(file)),
+      new Promise((resolve) => { setTimeout(resolve, 3000, []); }),
+    ]);
     // Short codes or links may be adverts that appear on many slips.
     for (const c of codes) if (c.rawValue.length >= 30 && !/^https?:/i.test(c.rawValue)) keys.push(`qr:${c.rawValue}`);
   } catch { /* this browser cannot read QR codes; the other keys still work */ }

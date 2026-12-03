@@ -292,7 +292,7 @@ async function scanGallery() {
       read: readImage,
       isDuplicate: (keys) => findDuplicate(expenses, keys),
       record: (result) => add(slipFields(result)),
-      onProgress: (n, total) => showGallery(`กำลังดูรูปใหม่ ${n}/${total}`, 'หยุด', () => gallery.update({ on: false })),
+      onProgress: (n, total) => showGallery(`กำลังดูรูปใหม่ ${n}/${total}`, 'หยุด', () => { gallery.update({ on: false }); showGallery('กำลังหยุด รอรูปนี้อ่านเสร็จ…'); }),
     });
   } catch (err) {
     console.error(err);
