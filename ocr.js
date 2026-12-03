@@ -7,15 +7,15 @@ export const OCR_FILES = [
   'tha.traineddata.gz', 'eng.traineddata.gz',
 ].map(at);
 
-let worker;
-function getWorker() {
-  worker ??= Tesseract.createWorker(['tha', 'eng'], 1, {
+const workers = {};
+function getWorker(languages) {
+  workers[languages] ??= Tesseract.createWorker(languages.split('+'), 1, {
     workerPath: at('worker.min.js'),
     corePath: at('tesseract-core-simd-lstm.wasm.js'),
     langPath: at('').replace(/\/$/, ''),
     workerBlobURL: false,
-  }).catch((e) => { worker = undefined; throw e; });
-  return worker;
+  }).catch((e) => { delete workers[languages]; throw e; });
+  return workers[languages];
 }
 
 async function prepare(file) {
@@ -34,10 +34,10 @@ async function prepare(file) {
 }
 
 // Returns null when the file is not a picture this device can open.
-export async function readText(file) {
+export async function readText(file, languages = 'tha+eng') {
   const canvas = await prepare(file).catch(() => null);
   if (!canvas) return null;
-  const w = await getWorker();
+  const w = await getWorker(languages);
   return (await w.recognize(canvas)).data.text;
 }
 

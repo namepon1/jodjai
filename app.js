@@ -1,5 +1,5 @@
 import { pressKey, toSatang, formatBaht, monthSummary, dayTotal, findDuplicate, mergeBackup, shiftMonth, isoDate } from './lib/ledger.js';
-import { parseSlip, recall, remember, seedMemory, readMemory, withoutCopiedNote } from './lib/slip.js';
+import { parseSlip, recall, remember, seedMemory, readMemory, withoutCopiedNote, hasMixedName, withThaiNames } from './lib/slip.js';
 import * as gallery from './gallery.js';
 
 const { native } = gallery; // set only inside the Android app
@@ -188,7 +188,8 @@ async function readImage(file) {
   if (findDuplicate(expenses, keys)) return { keys, slip: null };
   const text = await ocr.readText(file);
   if (text === null) return null;
-  const slip = parseSlip(text);
+  let slip = parseSlip(text);
+  if (hasMixedName(slip)) slip = withThaiNames(slip, parseSlip(await ocr.readText(file, 'tha')));
   if (slip.ref) keys.push(`ref:${slip.ref}`);
   return { keys, slip };
 }
