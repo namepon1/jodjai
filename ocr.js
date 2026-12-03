@@ -33,8 +33,10 @@ async function prepare(file) {
   return canvas;
 }
 
+// Returns null when the file is not a picture this device can open.
 export async function readText(file) {
-  const canvas = await prepare(file);
+  const canvas = await prepare(file).catch(() => null);
+  if (!canvas) return null;
   const w = await getWorker();
   return (await w.recognize(canvas)).data.text;
 }

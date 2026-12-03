@@ -17,6 +17,7 @@
     <header class="today"><span>วันนี้ใช้ไป</span><strong id="today-total"></strong></header>
     <button id="slip-btn" class="slip-btn"><b>อ่านสลิป</b><span>เลือกรูป แล้วแอพบันทึกให้เอง</span></button>
     <input id="slip-input" type="file" accept="image/*" multiple hidden>
+    <div id="auto" class="auto" hidden><span></span><button id="auto-btn"></button></div>
     <output id="amount" class="amount" aria-label="จำนวนเงิน"></output>
     <p id="hint" class="hint"></p>
     <div id="cats" class="cats"></div>
@@ -33,6 +34,7 @@
     <div id="bars"></div>
     <div id="days"></div>
     <footer class="backup">
+      <label id="me-label" hidden>ชื่อของคุณในสลิป (ไม่ใส่คำนำหน้า)<input id="me" autocomplete="off" placeholder="เช่น สมชาย"><small>ใช้ข้ามการโอนเข้าบัญชีตัวเอง และแยกสลิปที่คนอื่นเป็นคนจ่าย</small></label>
       <p>รายการเก็บอยู่ในเครื่องนี้เท่านั้น ควรสำรองไฟล์ไว้เป็นระยะ</p>
       <button id="export">สำรองข้อมูล</button>
       <button id="import">กู้คืนจากไฟล์</button>
@@ -53,6 +55,7 @@
     <h2 id="ed-title"></h2>
     <p id="ed-why" class="why"></p>
     <img id="ed-img" alt="สลิปที่เลือก" hidden>
+    <p id="ed-who" class="why"></p>
     <label>จำนวนเงิน (บาท)<input id="ed-amount" inputmode="decimal" autocomplete="off"></label>
     <label>หมวด<select id="ed-cat"></select></label>
     <label>วันที่<input id="ed-date" type="date"></label>

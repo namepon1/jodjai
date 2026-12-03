@@ -42,6 +42,10 @@ section { padding: max(16px, env(safe-area-inset-top)) 16px 16px; }
 .keys button { font-size: 26px; min-height: 54px; border-radius: 12px; }
 .keys button:active, .cats button:active { background: var(--line); }
 
+.auto { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14px; min-height: 44px; }
+.auto span { flex: 1; }
+.auto button { color: var(--brand); font-weight: 700; min-height: 44px; padding: 0 8px; }
+
 /* Summary */
 .month { display: flex; align-items: center; justify-content: space-between; }
 .month h1 { font-size: 18px; font-weight: 600; }
@@ -65,6 +69,9 @@ section { padding: max(16px, env(safe-area-inset-top)) 16px 16px; }
 .empty-note { text-align: center; color: var(--soft); padding: 32px 0; }
 .backup { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; color: var(--soft); }
 .backup button { color: var(--brand); font-weight: 600; min-height: 48px; margin-right: 20px; padding: 0; }
+
+.backup label { display: grid; gap: 4px; margin-bottom: 16px; }
+.backup input:not([hidden]) { font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
 
 nav { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav button { min-height: 54px; color: var(--soft); }

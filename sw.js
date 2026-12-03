@@ -1,7 +1,7 @@
 // Change VERSION whenever any app file changes, so phones pick up the update.
-const VERSION = 'app-v1';
+const VERSION = 'app-v2';
 const KEEP = [VERSION, 'ocr-v1', 'shared-slips'];
-const SHELL = ['./', 'style.css', 'app.js', 'ocr.js', 'lib/ledger.js', 'lib/slip.js', 'manifest.webmanifest', 'icons/192.png', 'icons/512.png'];
+const SHELL = ['./', 'style.css', 'app.js', 'ocr.js', 'gallery.js', 'lib/ledger.js', 'lib/slip.js', 'manifest.webmanifest', 'icons/192.png', 'icons/512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION)

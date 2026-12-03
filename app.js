@@ -1,5 +1,8 @@
 import { pressKey, toSatang, formatBaht, monthSummary, dayTotal, findDuplicate, mergeBackup, shiftMonth, isoDate } from './lib/ledger.js';
-import { parseSlip, guessCategory, recipientKey } from './lib/slip.js';
+import { parseSlip, recall, remember, seedMemory, readMemory, withoutCopiedNote } from './lib/slip.js';
+import * as gallery from './gallery.js';
+
+const { native } = gallery; // set only inside the Android app
 
 const CATS = [
   ['food', '🍜', 'อาหาร'], ['travel', '🚗', 'เดินทาง'], ['home', '🛒', 'ของใช้'], ['bills', '🧾', 'บิล'],
@@ -16,8 +19,8 @@ function el(tag, props = {}, ...children) {
 
 // ---------- storage ----------
 const load = (key, empty) => JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty;
-let expenses = load('expenses', []);
-let learned = load('learned', {}); // recipient on a slip -> category the user chose
+let expenses = load('expenses', []).map(withoutCopiedNote);
+let memory = seedMemory(expenses, load('learned', {})); // recipient on a slip -> { category, note }
 
 function commit(next) {
   try {
@@ -37,11 +40,11 @@ function add(fields) {
 }
 const remove = (id) => commit(expenses.filter((e) => e.id !== id));
 
-function learn(recipient, category) {
-  if (!recipient) return;
-  learned = { ...learned, [recipientKey(recipient)]: category };
-  localStorage.setItem('learned', JSON.stringify(learned));
+function setMemory(next) {
+  memory = next;
+  localStorage.setItem('learned', JSON.stringify(memory));
 }
+const learn = (recipient, { category, note }) => setMemory(remember(memory, recipient, category, note));
 
 // ---------- toast ----------
 let toastTimer;
@@ -100,7 +103,9 @@ function openEditor(options) {
   return editorTurn;
 }
 
-function showEditor({ title, why = '', image, values, canDelete }) {
+function showEditor({ title, why = '', image, values, canDelete, cancel = 'ยกเลิก' }) {
+  $('ed-cancel').textContent = cancel;
+  $('ed-who').textContent = values.recipient ? `ผู้รับ: ${values.recipient} (แอพจะจำโน้ตและหมวดไว้ใช้กับชื่อนี้)` : '';
   $('ed-title').textContent = title;
   $('ed-why').textContent = why;
   $('ed-error').textContent = '';
@@ -138,7 +143,7 @@ async function edit(e) {
   if (r === 'delete') {
     if (remove(e.id)) toast('ลบรายการแล้ว', ['เลิกทำ', () => commit([...expenses, e])]);
   } else if (r && commit(expenses.map((x) => (x.id === e.id ? { ...x, ...r } : x)))) {
-    if (r.category !== e.category) learn(e.recipient, r.category);
+    if (r.category !== e.category || r.note !== e.note) learn(e.recipient, r);
   }
 }
 
@@ -148,7 +153,7 @@ let reading = false;
 
 async function readSlips(files) {
   queue.push(...files);
-  if (reading || !queue.length) return;
+  if (reading || scanning || !queue.length) return;
   reading = true;
   $('slip-btn').disabled = true;
   const label = $('slip-btn').querySelector('span');
@@ -173,32 +178,52 @@ async function readSlips(files) {
     toast(`บันทึก ${saved.length} สลิป รวม ${total}${dup && ` · ${dup}`}`,
       ['เลิกทำ', () => commit(expenses.filter((e) => !ids.includes(e.id)))]);
   } else if (dup) toast(dup);
+  if (native) scanGallery();
 }
 
-async function readSlip(file) {
-  let slip = { amount: null, date: null, recipient: null, text: '', confident: false };
-  let keys = [];
+// Returns null when the picture cannot be opened; throws when the reader itself fails.
+async function readImage(file) {
+  const ocr = await import('./ocr.js');
+  const keys = await ocr.imageKeys(file);
+  if (findDuplicate(expenses, keys)) return { keys, slip: null };
+  const text = await ocr.readText(file);
+  if (text === null) return null;
+  const slip = parseSlip(text);
+  if (slip.ref) keys.push(`ref:${slip.ref}`);
+  return { keys, slip };
+}
+
+function slipFields({ slip, keys }) {
+  return {
+    amount: slip.amount, date: slip.date ?? isoDate(), ...recall(slip, memory),
+    slipKeys: keys, ...(slip.recipient && { recipient: slip.recipient }),
+  };
+}
+
+// A slip the user handed over: save it, or open it for checking when unclear.
+async function readSlip(file, alwaysCheck = false) {
+  let result = null;
   let why = 'อ่านยอดจากรูปนี้ได้ไม่ชัด ช่วยตรวจก่อนบันทึก';
   try {
-    const ocr = await import('./ocr.js');
-    keys = await ocr.imageKeys(file);
-    if (findDuplicate(expenses, keys)) return 'duplicate';
-    slip = parseSlip(await ocr.readText(file));
-    if (slip.ref) keys.push(`ref:${slip.ref}`);
-    if (findDuplicate(expenses, keys)) return 'duplicate';
+    result = await readImage(file);
   } catch (err) {
     console.error(err);
-    why = 'เปิดอ่านรูปนี้ไม่ได้ ใส่ยอดเองได้เลย';
   }
-  const values = { amount: slip.amount, category: guessCategory(slip, learned), date: slip.date ?? isoDate(), note: slip.recipient ?? '' };
-  const extra = { slipKeys: keys, ...(slip.recipient && { recipient: slip.recipient }) };
-  if (slip.confident && slip.date) return add({ ...values, ...extra });
+  if (!result) {
+    why = 'เปิดอ่านรูปนี้ไม่ได้ ใส่ยอดเองได้เลย';
+    result = { keys: [], slip: parseSlip('') };
+  }
+  if (findDuplicate(expenses, result.keys)) return 'duplicate';
+  const values = slipFields(result);
+  const clear = result.slip.confident && result.slip.date;
+  if (clear && !alwaysCheck) return add(values);
 
-  if (slip.confident) why = 'อ่านวันที่ในสลิปไม่ออก ช่วยตรวจก่อนบันทึก';
-  const checked = await openEditor({ title: 'ตรวจสลิป', why, image: file, values });
+  if (clear) why = 'ตรวจว่าเป็นรายจ่ายของคุณ แล้วกดบันทึก';
+  else if (result.slip.confident) why = 'อ่านวันที่ในสลิปไม่ออก ช่วยตรวจก่อนบันทึก';
+  const checked = await openEditor({ title: 'ตรวจสลิป', why, image: file, values, cancel: 'ข้ามใบนี้' });
   if (!checked) return null;
-  if (checked.category !== values.category) learn(slip.recipient, checked.category);
-  return add({ ...checked, ...extra });
+  if (checked.category !== values.category || checked.note !== values.note) learn(values.recipient, checked);
+  return add({ ...values, ...checked });
 }
 
 $('slip-btn').onclick = () => $('slip-input').click();
@@ -210,6 +235,7 @@ $('slip-input').onchange = (ev) => {
 
 // Slips sent with Android's Share button are parked in a cache by sw.js.
 async function takeSharedSlips() {
+  if (native) return takeNativeShares();
   if (!('caches' in window)) return;
   const cache = await caches.open('shared-slips');
   const files = [];
@@ -220,6 +246,89 @@ async function takeSharedSlips() {
   }
   if (location.search) history.replaceState(null, '', location.pathname);
   readSlips(files);
+}
+
+async function takeNativeShares() {
+  const count = native.sharedCount();
+  const files = [];
+  for (let i = 0; i < count; i++) {
+    const res = await fetch(`shared/${i}`);
+    if (res.ok) files.push(await res.blob());
+  }
+  if (count) native.clearShared(count);
+  readSlips(files);
+}
+
+// ---------- gallery (Android app only) ----------
+let scanning = false;
+
+function showGallery(message, button, run) {
+  $('auto').hidden = false;
+  $('auto').querySelector('span').textContent = message;
+  $('auto-btn').hidden = !button;
+  $('auto-btn').textContent = button ?? '';
+  $('auto-btn').onclick = run;
+}
+
+function showGalleryStatus() {
+  const { on, review } = gallery.getState();
+  const access = native.access();
+  if (!on || access === 'none') {
+    showGallery('ให้แอพหาสลิปในแกลเลอรีเอง', 'เปิด', () => { gallery.update({ on: true }); native.requestAccess(); });
+  } else if (review.length) showGallery(`มีสลิปรอตรวจ ${review.length} ใบ`, 'ตรวจ', checkReviews);
+  else if (access === 'some') showGallery('แอพเห็นแค่บางรูป เลือก "อนุญาตทั้งหมด"', 'แก้', () => native.requestAccess());
+  else showGallery('หาสลิปใหม่ให้ทุกครั้งที่เปิดแอพ', 'ปิด', () => { gallery.update({ on: false }); showGalleryStatus(); });
+}
+
+async function scanGallery() {
+  if (scanning || reading) return;
+  if (!gallery.getState().on || native.access() === 'none') return showGalleryStatus();
+  scanning = true;
+  let failed = false;
+  const before = new Set(expenses.map((e) => e.id));
+  try {
+    await gallery.scan({
+      read: readImage,
+      isDuplicate: (keys) => findDuplicate(expenses, keys),
+      record: (result) => add(slipFields(result)),
+      onProgress: (n, total) => showGallery(`กำลังดูรูปใหม่ ${n}/${total}`, 'หยุด', () => gallery.update({ on: false })),
+    });
+  } catch (err) {
+    console.error(err);
+    failed = true;
+  }
+  scanning = false;
+  showGalleryStatus();
+  const saved = expenses.filter((e) => !before.has(e.id) && e.slipKeys);
+  if (failed) toast('อ่านแกลเลอรีไม่สำเร็จ จะลองใหม่เมื่อเปิดแอพครั้งหน้า');
+  else if (saved.length === 1) savedToast(saved[0], 'พบสลิปใหม่');
+  else if (saved.length) {
+    const ids = saved.map((e) => e.id);
+    toast(`พบสลิปใหม่ ${saved.length} ใบ รวม ${formatBaht(saved.reduce((t, e) => t + e.amount, 0))}`,
+      ['เลิกทำ', () => commit(expenses.filter((e) => !ids.includes(e.id)))]);
+  }
+  readSlips([]); // anything shared while the gallery was being read
+}
+
+async function checkReviews() {
+  for (const id of gallery.getState().review) {
+    const file = await gallery.fetchImage(id);
+    if (file) await readSlip(file, true);
+    gallery.update({ review: gallery.getState().review.filter((x) => x !== id) });
+  }
+  showGalleryStatus();
+}
+
+if (native) {
+  $('me-label').hidden = false;
+  $('me').value = gallery.getState().me;
+  $('me').onchange = () => gallery.update({ me: $('me').value.trim() });
+  window.onNativeResume = async () => { render(); await takeNativeShares(); scanGallery(); };
+  window.onNativeBack = () => {
+    if ($('editor').open) { $('editor').close(); return true; }
+    if (!$('view-summary').hidden) { tabs[0].click(); return true; }
+    return false;
+  };
 }
 
 // ---------- summary ----------
@@ -242,7 +351,7 @@ function dayGroup(d, today) {
     el('h2', {}, el('span', { textContent: name }), el('span', { textContent: formatBaht(d.total) })),
     ...d.items.map((e) => el('button', { className: 'item', onclick: () => edit(e) },
       el('span', { textContent: cat(e.category)[1] }),
-      el('span', { className: 'what' }, cat(e.category)[2], ...(e.note ? [el('small', { textContent: e.note })] : [])),
+      el('span', { className: 'what' }, cat(e.category)[2], ...(e.note || e.recipient ? [el('small', { textContent: [e.note, e.recipient].filter(Boolean).join(' · ') })] : [])),
       el('b', { textContent: formatBaht(e.amount) }))));
 }
 
@@ -276,7 +385,8 @@ for (const tab of tabs) {
 
 // ---------- backup ----------
 $('export').onclick = () => {
-  const data = JSON.stringify({ app: 'expense-app', version: 1, expenses, learned }, null, 1);
+  const data = JSON.stringify({ app: 'expense-app', version: 1, expenses, learned: memory }, null, 1);
+  if (native) return native.saveText(`expenses-${isoDate()}.json`, data);
   const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   el('a', { href: url, download: `expenses-${isoDate()}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -290,9 +400,8 @@ $('import-input').onchange = async (ev) => {
     const backup = JSON.parse(await file.text());
     const { expenses: merged, added } = mergeBackup(expenses, backup);
     if (!commit(merged)) return;
-    for (const [who, category] of Object.entries(backup.learned ?? {})) {
-      if (!Object.hasOwn(learned, who)) learn(who, String(category));
-    }
+    commit(expenses.map(withoutCopiedNote));
+    setMemory(seedMemory(expenses, { ...readMemory(backup.learned), ...memory }));
     toast(added ? `กู้คืน ${added} รายการ` : 'รายการในไฟล์นี้มีอยู่ครบแล้ว');
   } catch {
     toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ');
@@ -303,7 +412,7 @@ $('import-input').onchange = async (ev) => {
 showAmount();
 render();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
-takeSharedSlips();
+takeSharedSlips().then(() => native && scanGallery());
 navigator.storage?.persist?.();
 
 async function prepareOffline() {
@@ -314,4 +423,4 @@ async function prepareOffline() {
   const cache = await caches.open('ocr-v1');
   for (const url of OCR_FILES) if (!(await cache.match(url))) await cache.add(url);
 }
-if ('serviceWorker' in navigator) prepareOffline().catch((err) => console.warn('offline setup incomplete', err));
+if (!native && 'serviceWorker' in navigator) prepareOffline().catch((err) => console.warn('offline setup incomplete', err));
